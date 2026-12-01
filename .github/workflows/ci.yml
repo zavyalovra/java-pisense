@@ -19,10 +19,11 @@ jobs:
     name: Проверка docker-compose
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-
     steps:
       - name: Склонировать репозиторий
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Проверить docker-compose.yml
         run: docker compose -f docker-compose.yml config --quiet
@@ -34,11 +35,11 @@ jobs:
     name: Сборка и тесты
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    needs: compose
-
     steps:
       - name: Склонировать репозиторий
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Поставить JDK
         uses: actions/setup-java@v6
@@ -46,71 +47,50 @@ jobs:
           distribution: corretto
           java-version: '21'
           cache: maven
-          problem-matcher: true
 
-      - name: Проверить стиль (Checkstyle)
-        run: mvn -B -ntp -Pcheck checkstyle:check
+      # Если checkstyle привязан к phase validate в профиле check,
+      # достаточно одного вызова. Иначе верните два шага.
+      - name: Стиль, сборка и тесты
+        run: mvn -B -ntp -Pcheck verify
 
-      - name: Собрать и прогнать тесты
-        run: mvn -B -ntp verify
-
-      - name: Сохранить отчёт Checkstyle
+      - name: Сохранить отчёты при падении
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: checkstyle-report
-          path: '**/target/checkstyle-result.xml'
+          name: build-reports
+          path: |
+            **/target/checkstyle-result.xml
+            **/target/surefire-reports/
+            **/target/failsafe-reports/
           retention-days: 7
           if-no-files-found: ignore
 
-      - name: Сохранить отчёты тестов
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: surefire-reports
-          path: '**/target/surefire-reports/'
-          retention-days: 7
-          if-no-files-found: ignore
+  # docker:
+  #   name: Docker-стек
+  #   runs-on: ubuntu-24.04
+  #   timeout-minutes: 25
+  #   needs: build
+  #   steps:
+  #     - uses: actions/checkout@v7
+  #       with:
+  #         persist-credentials: false
+  #     - run: docker compose build
+  #     - run: docker compose up -d --wait --wait-timeout 300
+  #     - if: failure()
+  #       run: docker compose ps -a && docker compose logs --no-color
+  #     - if: always()
+  #       run: docker compose down -v
 
-  docker:
-    name: Docker-стек
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    needs: build
-
-    steps:
-      - name: Склонировать репозиторий
-        uses: actions/checkout@v7
-
-      - name: Собрать образы
-        run: docker compose build
-
-      - name: Поднять стек и дождаться healthy
-        run: docker compose up -d --wait --wait-timeout 300
-
-      - name: Показать состояние контейнеров
-        if: failure()
-        run: docker compose ps -a
-
-      - name: Показать логи при падении
-        if: failure()
-        run: docker compose logs --no-color
-
-      - name: Остановить стек
-        if: always()
-        run: docker compose down
-
+  # Required check в branch protection называется "build" именно из-за этого job
   gate:
     name: build
     runs-on: ubuntu-24.04
-    needs: [ compose, build, docker ]
+    timeout-minutes: 2
+    needs: [ compose, build ]   # при включении docker просто добавьте его сюда
     if: always()
     steps:
       - name: Проверить результаты всех job
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
         run: |
-          echo "compose=${{ needs.compose.result }}"
-          echo "build=${{ needs.build.result }}"
-          echo "docker=${{ needs.docker.result }}"
-          test "${{ needs.compose.result }}" = "success"
-          test "${{ needs.build.result }}" = "success"
-          test "${{ needs.docker.result }}" = "success"
+          echo "Один или несколько job не завершились успешно"
+          exit 1

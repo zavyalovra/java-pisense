@@ -6,3 +6,5 @@
 /pom.xml          @zavyalovra
 /checkstyle.xml   @zavyalovra
 /suppressions.xml @zavyalovra
+/opencode.json    @zavyalovra
+/.opencode/       @zavyalovra
