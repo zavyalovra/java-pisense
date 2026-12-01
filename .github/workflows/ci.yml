@@ -15,9 +15,26 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  compose:
+    name: Проверка docker-compose
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    steps:
+      - name: Склонировать репозиторий
+        uses: actions/checkout@v7
+
+      - name: Проверить docker-compose.yml
+        run: docker compose -f docker-compose.yml config --quiet
+
+      - name: Проверить оверрайд для Raspberry Pi
+        run: docker compose -f docker-compose.yml -f docker-compose.pi.yml config --quiet
+
   build:
+    name: Сборка и тесты
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    needs: compose
 
     steps:
       - name: Склонировать репозиторий
@@ -37,6 +54,15 @@ jobs:
       - name: Собрать и прогнать тесты
         run: mvn -B -ntp verify
 
+      - name: Сохранить отчёт Checkstyle
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: checkstyle-report
+          path: '**/target/checkstyle-result.xml'
+          retention-days: 7
+          if-no-files-found: ignore
+
       - name: Сохранить отчёты тестов
         if: failure()
         uses: actions/upload-artifact@v4
@@ -44,3 +70,47 @@ jobs:
           name: surefire-reports
           path: '**/target/surefire-reports/'
           retention-days: 7
+          if-no-files-found: ignore
+
+  docker:
+    name: Docker-стек
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    needs: build
+
+    steps:
+      - name: Склонировать репозиторий
+        uses: actions/checkout@v7
+
+      - name: Собрать образы
+        run: docker compose build
+
+      - name: Поднять стек и дождаться healthy
+        run: docker compose up -d --wait --wait-timeout 300
+
+      - name: Показать состояние контейнеров
+        if: failure()
+        run: docker compose ps -a
+
+      - name: Показать логи при падении
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Остановить стек
+        if: always()
+        run: docker compose down
+
+  gate:
+    name: build
+    runs-on: ubuntu-24.04
+    needs: [ compose, build, docker ]
+    if: always()
+    steps:
+      - name: Проверить результаты всех job
+        run: |
+          echo "compose=${{ needs.compose.result }}"
+          echo "build=${{ needs.build.result }}"
+          echo "docker=${{ needs.docker.result }}"
+          test "${{ needs.compose.result }}" = "success"
+          test "${{ needs.build.result }}" = "success"
+          test "${{ needs.docker.result }}" = "success"
