@@ -31,6 +31,9 @@ jobs:
           cache: maven
           problem-matcher: true
 
+      - name: Проверить стиль (Checkstyle)
+        run: mvn -B -ntp -Pcheck checkstyle:check
+
       - name: Собрать и прогнать тесты
         run: mvn -B -ntp verify
 
