@@ -21,14 +21,15 @@ jobs:
 
     steps:
       - name: Склонировать репозиторий
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Поставить JDK
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: corretto
           java-version: '21'
           cache: maven
+          problem-matcher: true
 
       - name: Собрать и прогнать тесты
         run: mvn -B -ntp verify
