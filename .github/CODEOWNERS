@@ -1,0 +1,8 @@
+# Всё по умолчанию на владельца репозитория
+*   @zavyalovra
+
+# Сборка, стиль и CI правит только владелец
+/.github/         @zavyalovra
+/pom.xml          @zavyalovra
+/checkstyle.xml   @zavyalovra
+/suppressions.xml @zavyalovra
