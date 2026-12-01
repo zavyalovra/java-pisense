@@ -99,3 +99,18 @@ jobs:
       - name: Остановить стек
         if: always()
         run: docker compose down
+
+  gate:
+    name: build
+    runs-on: ubuntu-24.04
+    needs: [ compose, build, docker ]
+    if: always()
+    steps:
+      - name: Проверить результаты всех job
+        run: |
+          echo "compose=${{ needs.compose.result }}"
+          echo "build=${{ needs.build.result }}"
+          echo "docker=${{ needs.docker.result }}"
+          test "${{ needs.compose.result }}" = "success"
+          test "${{ needs.build.result }}" = "success"
+          test "${{ needs.docker.result }}" = "success"
