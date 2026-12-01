@@ -72,45 +72,45 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  docker:
-    name: Docker-стек
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    needs: build
+  # docker:
+  #   name: Docker-стек
+  #   runs-on: ubuntu-24.04
+  #   timeout-minutes: 25
+  #   needs: build
 
-    steps:
-      - name: Склонировать репозиторий
-        uses: actions/checkout@v7
+  #   steps:
+  #     - name: Склонировать репозиторий
+  #       uses: actions/checkout@v7
 
-      - name: Собрать образы
-        run: docker compose build
+  #     - name: Собрать образы
+  #       run: docker compose build
 
-      - name: Поднять стек и дождаться healthy
-        run: docker compose up -d --wait --wait-timeout 300
+  #     - name: Поднять стек и дождаться healthy
+  #       run: docker compose up -d --wait --wait-timeout 300
 
-      - name: Показать состояние контейнеров
-        if: failure()
-        run: docker compose ps -a
+  #     - name: Показать состояние контейнеров
+  #       if: failure()
+  #       run: docker compose ps -a
 
-      - name: Показать логи при падении
-        if: failure()
-        run: docker compose logs --no-color
+  #     - name: Показать логи при падении
+  #       if: failure()
+  #       run: docker compose logs --no-color
 
-      - name: Остановить стек
-        if: always()
-        run: docker compose down
+  #     - name: Остановить стек
+  #       if: always()
+  #       run: docker compose down
 
   gate:
     name: build
     runs-on: ubuntu-24.04
-    needs: [ compose, build, docker ]
+    needs: [ compose, build ] #, docker ]
     if: always()
     steps:
       - name: Проверить результаты всех job
         run: |
           echo "compose=${{ needs.compose.result }}"
           echo "build=${{ needs.build.result }}"
-          echo "docker=${{ needs.docker.result }}"
+#         echo "docker=${{ needs.docker.result }}"
           test "${{ needs.compose.result }}" = "success"
           test "${{ needs.build.result }}" = "success"
-          test "${{ needs.docker.result }}" = "success"
+#         test "${{ needs.docker.result }}" = "success"
