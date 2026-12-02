@@ -1,0 +1,40 @@
+name: agent-finish
+
+on:
+  pull_request_target:
+    types: [closed]
+    branches: [develop]
+
+permissions:
+  issues: write
+
+jobs:
+  finish:
+    if: startsWith(github.event.pull_request.head.ref, 'agent/issue-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Update issue labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          MERGED: ${{ github.event.pull_request.merged }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          [[ "$BRANCH" =~ ^agent/issue-([0-9]+)$ ]] || exit 0
+          ISSUE="${BASH_REMATCH[1]}"
+
+          # Старые рабочие метки убираем в любом случае
+          gh issue edit "$ISSUE" --repo "$GITHUB_REPOSITORY" \
+            --remove-label "agent:review" \
+            --remove-label "agent:in-progress" \
+            --remove-label "agent:failed" || true
+
+          if [ "$MERGED" = "true" ]; then
+            gh issue edit "$ISSUE" --repo "$GITHUB_REPOSITORY" --add-label "agent:done"
+            gh issue close "$ISSUE" --repo "$GITHUB_REPOSITORY" --reason completed || true
+          else
+            gh issue edit "$ISSUE" --repo "$GITHUB_REPOSITORY" --add-label "agent:failed"
+            gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" \
+              --body "PR #${PR_NUMBER} закрыт без merge. Уточните задачу и снова поставьте agent:ready."
+          fi
