@@ -174,6 +174,7 @@ jobs:
         if: steps.ctx.outputs.go == 'true'
         run: npm install -g opencode-ai
 
+      # ИЗМЕНЕНО: просим записать краткий отчёт "что исправлено" в .agent/summary.md
       - name: Run OpenCode agent
         if: steps.ctx.outputs.go == 'true'
         env:
@@ -183,7 +184,7 @@ jobs:
           opencode run \
             --agent java-implementer \
             --model "$AGENT_MODEL" \
-            "Прочитай .agent/task.md. Изменения по исходной задаче уже есть в рабочей копии (git diff origin/develop...HEAD). Исправь замечания из раздела 'Что нужно исправить' и добейся успешного mvn -B -ntp -Pcheck verify."
+            "Прочитай .agent/task.md. Изменения по исходной задаче уже есть в рабочей копии (git diff origin/develop...HEAD). Исправь замечания из раздела 'Что нужно исправить', добейся успешного mvn -B -ntp -Pcheck verify и запиши краткий отчёт 'Что исправлено' в .agent/summary.md по формату из своей инструкции."
 
       - name: Commit and push
         id: push
@@ -224,6 +225,7 @@ jobs:
             "HEAD:refs/heads/${BRANCH}"
           echo "changed=true" >> "$GITHUB_OUTPUT"
 
+      # ИЗМЕНЕНО: комментарий содержит краткий отчёт агента
       - name: Comment in PR
         if: steps.ctx.outputs.go == 'true' && steps.push.outcome == 'success'
         env:
@@ -231,13 +233,22 @@ jobs:
           PR: ${{ steps.ctx.outputs.pr }}
           CHANGED: ${{ steps.push.outputs.changed }}
         run: |
-          if [ "$CHANGED" = "true" ]; then
-            gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" \
-              --body "Агент внёс правки новым коммитом. CI запустится заново."
-          else
-            gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" \
-              --body "Агент не внёс изменений. Уточните замечание комментарием, начинающимся с /agent."
-          fi
+          set -euo pipefail
+          BODY_FILE="$RUNNER_TEMP/comment.md"
+          {
+            if [ "$CHANGED" = "true" ]; then
+              echo "### Агент внёс правки"
+              echo "Коммит: \`$(git rev-parse --short HEAD)\`. CI запустится заново."
+            else
+              echo "### Агент не внёс изменений"
+              echo "Если замечание не исправлено, уточните его комментарием, начинающимся с /agent."
+            fi
+            echo
+            if [ -s .agent/summary.md ]; then
+              head -c 4000 .agent/summary.md
+            fi
+          } > "$BODY_FILE"
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file "$BODY_FILE"
 
       - name: Report failure
         if: failure() && steps.ctx.outputs.go == 'true'
