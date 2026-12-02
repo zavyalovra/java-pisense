@@ -31,7 +31,6 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -266,14 +265,14 @@ class BridgeControllerTest {
         verify(bridgeService).getBridgeByName(BRIDGE_NAME);
     }
 
-    static Stream<Arguments> invalidDiscoveryBodies() {
+    static List<Arguments> invalidDiscoveryBodies() {
         String channelArray = "[{\"name\":\"temperature\"}]";
         String sensorArray = "[" + sensorJson("sensor-1", "0x01", channelArray) + "]";
         String longName = "a".repeat(51);
         String longCode = "b".repeat(101);
         String longAddress = "c".repeat(51);
 
-        return Stream.of(
+        return List.of(
                 Arguments.of("empty buses", "{\"buses\":[]}"),
                 Arguments.of("null buses", "{\"buses\":null}"),
                 Arguments.of("missing buses", "{}"),
