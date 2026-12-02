@@ -1,6 +1,6 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "model": "deepseek/deepseek-flash",
+  "model": "deepseek/deepseek-v4-flash",
   "autoupdate": false,
   "share": "disabled",
   "permission": {
