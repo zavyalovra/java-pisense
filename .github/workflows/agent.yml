@@ -81,6 +81,7 @@ jobs:
         run: npm install -g opencode-ai
 
       # 6. Агент. В окружении ТОЛЬКО ключ DeepSeek, прав на запись нет.
+      # ИЗМЕНЕНО: просим записать итоговый отчёт в .agent/summary.md
       - name: Run OpenCode agent
         env:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
@@ -89,7 +90,7 @@ jobs:
           opencode run \
             --agent java-implementer \
             --model "$AGENT_MODEL" \
-            "Выполни задачу из файла .agent/task.md и проверь, что сборка проходит."
+            "Выполни задачу из файла .agent/task.md, проверь, что сборка проходит, и запиши итоговый отчёт в .agent/summary.md по формату из своей инструкции."
 
       # 7. Коммит и push делаем сами, токеном App, только в agent/issue-N
       - name: Commit and push
@@ -124,22 +125,47 @@ jobs:
           echo "changed=true" >> "$GITHUB_OUTPUT"
 
       # 8. PR в develop от имени App
+      # ИЗМЕНЕНО: тело PR собирается из отчёта агента + статистики git
       - name: Open pull request
         if: steps.push.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           ISSUE_TITLE: ${{ github.event.issue.title }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          set -euo pipefail
+          BODY_FILE="$RUNNER_TEMP/pr-body.md"
+          {
+            echo "Closes #${ISSUE_NUMBER}"
+            echo
+            if [ -s .agent/summary.md ]; then
+              head -c 6000 .agent/summary.md
+            else
+              echo "_Агент не оставил описание. Смотрите вкладку Files changed._"
+            fi
+            echo
+            echo "<details><summary>Статистика изменений</summary>"
+            echo
+            echo "<pre>"
+            git diff --stat=100 origin/develop...HEAD
+            echo "</pre>"
+            echo
+            echo "</details>"
+            echo
+            echo "---"
+            echo "Описание составил агент: ориентируйтесь на проверку **build** и ревью кода. [Лог запуска](${RUN_URL})."
+            echo "Замечания пишите в ревью (Request changes) или комментарием, начинающимся с /agent."
+          } > "$BODY_FILE"
+
           EXISTING=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" \
             --state open --json number --jq '.[0].number')
           if [ -z "$EXISTING" ]; then
             gh pr create --repo "$GITHUB_REPOSITORY" \
               --base develop --head "$BRANCH" \
               --title "agent: ${ISSUE_TITLE}" \
-              --body "Closes #${ISSUE_NUMBER}
-
-          PR создан агентом автоматически. Требуется ревью человека.
-          Замечания пишите в ревью или комментарием, начинающимся с /agent — агент исправит."
+              --body-file "$BODY_FILE"
+          else
+            gh pr edit "$EXISTING" --repo "$GITHUB_REPOSITORY" --body-file "$BODY_FILE"
           fi
           gh issue edit "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" \
             --remove-label "agent:in-progress" --add-label "agent:review"
