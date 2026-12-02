@@ -85,6 +85,7 @@ jobs:
         env:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           AGENT_MODEL: ${{ vars.AGENT_MODEL || 'deepseek/deepseek-flash' }}
+
         run: |
           opencode run \
             --agent java-implementer \
