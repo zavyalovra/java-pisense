@@ -15,15 +15,15 @@ permissions:
 
 jobs:
   run-agent:
-    # Запускаемся только на метку agent:ready
-    if: github.event.label.name == 'agent:ready'
+    # Только метка agent:ready и только если её поставил владелец репозитория
+    if: github.event.label.name == 'agent:ready' && github.event.sender.login == github.repository_owner
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       ISSUE_NUMBER: ${{ github.event.issue.number }}
       BRANCH: agent/issue-${{ github.event.issue.number }}
     steps:
-      # 1. Получаем короткоживущий токен GitHub App
+      # 1. Короткоживущий токен GitHub App
       - name: Create GitHub App token
         id: app
         uses: actions/create-github-app-token@v2
@@ -31,7 +31,7 @@ jobs:
           app-id: ${{ vars.APP_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
 
-      # 2. Меняем метку: ready -> in-progress
+      # 2. Метка: ready -> in-progress
       - name: Mark issue in progress
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
@@ -39,7 +39,7 @@ jobs:
           gh issue edit "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" \
             --remove-label "agent:ready" --add-label "agent:in-progress"
 
-      # 3. Забираем код develop БЕЗ сохранения токена в .git
+      # 3. Код develop без сохранения токена в .git
       - name: Checkout develop
         uses: actions/checkout@v4
         with:
@@ -47,11 +47,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # 4. Создаём рабочую ветку агента
+      # 4. Рабочая ветка агента
       - name: Create agent branch
         run: git switch -C "$BRANCH"
 
-      # 5. Кладём текст задачи в файл (через env — защита от инъекций)
+      # 5. Текст задачи — в файл (через env, защита от инъекций)
       - name: Prepare task file
         env:
           ISSUE_TITLE: ${{ github.event.issue.title }}
@@ -66,7 +66,7 @@ jobs:
           } > .agent/task.md
 
       - name: Set up Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
@@ -80,12 +80,11 @@ jobs:
       - name: Install OpenCode
         run: npm install -g opencode-ai
 
-      # 6. Запуск агента. В окружении ТОЛЬКО ключ DeepSeek, прав на запись нет.
+      # 6. Агент. В окружении ТОЛЬКО ключ DeepSeek, прав на запись нет.
       - name: Run OpenCode agent
         env:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           AGENT_MODEL: ${{ vars.AGENT_MODEL || 'deepseek/deepseek-flash' }}
-
         run: |
           opencode run \
             --agent java-implementer \
@@ -97,21 +96,34 @@ jobs:
         id: push
         env:
           APP_TOKEN: ${{ steps.app.outputs.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
         run: |
+          set -euo pipefail
           git add -A
           if git diff --cached --quiet; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # Защита: агент не имеет права менять CI, свои правила и настройки
+          FORBIDDEN=$(git diff --cached --name-only | grep -E '^(\.github/|\.opencode/|opencode\.json$)' || true)
+          if [ -n "$FORBIDDEN" ]; then
+            echo "::error::Агент попытался изменить защищённые файлы:"
+            echo "$FORBIDDEN"
+            exit 1
+          fi
+
+          BOT_ID=$(gh api "/users/${APP_SLUG}[bot]" --jq .id)
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${BOT_ID}+${APP_SLUG}[bot]@users.noreply.github.com"
           git commit -m "agent: решение для issue #${ISSUE_NUMBER}"
           git push --force \
             "https://x-access-token:${APP_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
             "HEAD:refs/heads/${BRANCH}"
           echo "changed=true" >> "$GITHUB_OUTPUT"
 
-      # 8. Открываем PR в develop от имени App
+      # 8. PR в develop от имени App
       - name: Open pull request
         if: steps.push.outputs.changed == 'true'
         env:
@@ -126,7 +138,8 @@ jobs:
               --title "agent: ${ISSUE_TITLE}" \
               --body "Closes #${ISSUE_NUMBER}
 
-          PR создан агентом автоматически. Требуется ревью человека."
+          PR создан агентом автоматически. Требуется ревью человека.
+          Замечания пишите в ревью или комментарием, начинающимся с /agent — агент исправит."
           fi
           gh issue edit "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" \
             --remove-label "agent:in-progress" --add-label "agent:review"
