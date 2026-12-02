@@ -34,7 +34,7 @@ jobs:
   build:
     name: Сборка и тесты
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Склонировать репозиторий
         uses: actions/checkout@v7
@@ -48,8 +48,16 @@ jobs:
           java-version: '21'
           cache: maven
 
-      # Если checkstyle привязан к phase validate в профиле check,
-      # достаточно одного вызова. Иначе верните два шага.
+      # Maven Central иногда отвечает 429, поэтому зависимости качаем отдельно и с повторами
+      - name: Скачать зависимости
+        run: |
+          for attempt in 1 2 3; do
+            mvn -B -ntp -Pcheck dependency:go-offline && exit 0
+            echo "::warning::Попытка $attempt не удалась, ждём перед повтором"
+            sleep $((attempt * 30))
+          done
+          exit 1
+
       - name: Стиль, сборка и тесты
         run: mvn -B -ntp -Pcheck verify
 
@@ -65,28 +73,12 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # docker:
-  #   name: Docker-стек
-  #   runs-on: ubuntu-24.04
-  #   timeout-minutes: 25
-  #   needs: build
-  #   steps:
-  #     - uses: actions/checkout@v7
-  #       with:
-  #         persist-credentials: false
-  #     - run: docker compose build
-  #     - run: docker compose up -d --wait --wait-timeout 300
-  #     - if: failure()
-  #       run: docker compose ps -a && docker compose logs --no-color
-  #     - if: always()
-  #       run: docker compose down -v
-
-  # Required check в branch protection называется "build" именно из-за этого job
+  # Обязательная проверка в ruleset называется "build" именно из-за этого job
   gate:
     name: build
     runs-on: ubuntu-24.04
     timeout-minutes: 2
-    needs: [ compose, build ]   # при включении docker просто добавьте его сюда
+    needs: [ compose, build ]
     if: always()
     steps:
       - name: Проверить результаты всех job
